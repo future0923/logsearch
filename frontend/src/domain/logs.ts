@@ -40,6 +40,8 @@ export type DirectorySource = {
   path: string
   recursive: boolean
   exists: boolean
+  include?: string[]
+  exclude?: string[]
 }
 
 export type StatusResponse = {
@@ -49,6 +51,8 @@ export type StatusResponse = {
   configuredDirectories: DirectorySource[]
   discoveredFiles: FileSource[]
   discoveredFilesTruncated?: boolean
+  configPath?: string
+  configured?: boolean
 }
 
 export type AroundResponse = {

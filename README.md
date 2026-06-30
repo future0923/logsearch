@@ -60,6 +60,12 @@ vim config.toml
 http://127.0.0.1:12457
 ```
 
+## 桌面版本
+
+桌面版使用 Tauri，复用同一套 Vue 界面和 Rust 检索核心，不启动本地 HTTP sidecar。主流程是把日志文件或目录拖进窗口，直接搜索；配置文件只是工作台状态的持久化。Web 版通过 Axum HTTP API 调用 `log-search-core`，桌面版通过 Tauri command 直接调用 `log-search-core`。
+
+开发命令见 [桌面开发文档](docs/desktop.md)。
+
 如果要让其他机器访问，把 `config.toml` 里的地址改成：
 
 ```toml

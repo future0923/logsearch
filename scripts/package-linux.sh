@@ -24,10 +24,10 @@ mkdir -p "$RELEASE_DIR/frontend" "$RELEASE_DIR/data"
 echo "Building frontend..."
 (cd "$ROOT_DIR/frontend" && npm ci && npm run build)
 
-echo "Building backend for $TARGET..."
-(cd "$ROOT_DIR/backend" && cargo build --release --target "$TARGET")
+echo "Building log-search-server for $TARGET..."
+(cd "$ROOT_DIR" && cargo build --release -p log-search-server --target "$TARGET")
 
-cp "$ROOT_DIR/backend/target/$TARGET/release/backend" "$RELEASE_DIR/$APP_NAME"
+cp "$ROOT_DIR/target/$TARGET/release/log-search-server" "$RELEASE_DIR/$APP_NAME"
 cp -R "$ROOT_DIR/frontend/dist/." "$RELEASE_DIR/frontend/"
 cp "$ROOT_DIR/config.example.toml" "$RELEASE_DIR/config.toml"
 cp "$ROOT_DIR/packaging/start.sh" "$RELEASE_DIR/start.sh"

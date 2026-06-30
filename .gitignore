@@ -6,8 +6,10 @@ config.test.toml
 .env.local
 
 backend/target/
+target/
 frontend/node_modules/
 frontend/dist/
+desktop/node_modules/
 
 samples/console.log
 /.superpowers/

@@ -65,7 +65,7 @@ else
   echo "Using cached Docker builder image: $BUILDER_IMAGE"
 fi
 
-echo "Building backend in CentOS 7 container..."
+echo "Building log-search-server in CentOS 7 container..."
 echo "Cargo cache volume: $CARGO_CACHE_VOLUME"
 echo "Target cache volume: $TARGET_CACHE_VOLUME"
 docker volume create "$CARGO_CACHE_VOLUME" >/dev/null
@@ -76,19 +76,19 @@ docker run --rm \
   -v "$CARGO_CACHE_VOLUME":/root/.cargo/registry \
   -v "$TARGET_CACHE_VOLUME":/cargo-target \
   -e CARGO_TARGET_DIR=/cargo-target \
-  -w /work/backend \
+  -w /work \
   "$BUILDER_IMAGE" \
   bash -lc '
 set -euo pipefail
-cargo build --release
-mkdir -p /work/backend/target/centos7-release
-cp /cargo-target/release/backend /work/backend/target/centos7-release/backend
+cargo build --release -p log-search-server
+mkdir -p /work/target/centos7-release
+cp /cargo-target/release/log-search-server /work/target/centos7-release/log-search-server
 '
 
 rm -rf "$RELEASE_DIR"
 mkdir -p "$RELEASE_DIR/frontend" "$RELEASE_DIR/data"
 
-cp "$ROOT_DIR/backend/target/centos7-release/backend" "$RELEASE_DIR/$APP_NAME"
+cp "$ROOT_DIR/target/centos7-release/log-search-server" "$RELEASE_DIR/$APP_NAME"
 cp -R "$ROOT_DIR/frontend/dist/." "$RELEASE_DIR/frontend/"
 cp "$ROOT_DIR/config.example.toml" "$RELEASE_DIR/config.toml"
 cp "$ROOT_DIR/packaging/start.sh" "$RELEASE_DIR/start.sh"

@@ -70,6 +70,11 @@ export function assetNamesForVersion(tag) {
     `log-search_${version}_linux_amd64.tar.gz`,
     `log-search_${version}_linux_arm64.tar.gz`,
     `log-search_${version}_windows_amd64.zip`,
+    `log-search-desktop_${version}_darwin_amd64.dmg`,
+    `log-search-desktop_${version}_darwin_arm64.dmg`,
+    `log-search-desktop_${version}_linux_amd64.AppImage`,
+    `log-search-desktop_${version}_linux_amd64.deb`,
+    `log-search-desktop_${version}_windows_amd64.exe`,
   ]
 }
 

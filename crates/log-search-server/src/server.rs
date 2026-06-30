@@ -1,21 +1,20 @@
-use crate::{
-    api::AppState,
+use crate::api::AppState;
+use log_search_core::{
     config::AppConfig,
     index::LogSearchIndex,
-    watcher::{WatchService, spawn_initial_indexing},
 };
 use std::sync::Arc;
 
 pub fn build_app_state(config: Arc<AppConfig>, index: Arc<LogSearchIndex>) -> AppState {
-    spawn_initial_indexing(config.clone(), index.clone());
-    WatchService::new(config.clone(), index.clone()).spawn();
-    AppState { config, index }
+    let state = AppState::new(config, index);
+    state.app.start_background_indexing();
+    state
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AppConfig, IndexConfig, LogFileConfig, ServerConfig};
+    use log_search_core::config::{AppConfig, IndexConfig, LogFileConfig, ServerConfig};
     use std::{path::PathBuf, time::Instant};
 
     #[tokio::test]

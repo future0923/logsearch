@@ -39,6 +39,11 @@ test('assetNamesForVersion lists release archives without checksum file', () => 
     'log-search_0.1.0_linux_amd64.tar.gz',
     'log-search_0.1.0_linux_arm64.tar.gz',
     'log-search_0.1.0_windows_amd64.zip',
+    'log-search-desktop_0.1.0_darwin_amd64.dmg',
+    'log-search-desktop_0.1.0_darwin_arm64.dmg',
+    'log-search-desktop_0.1.0_linux_amd64.AppImage',
+    'log-search-desktop_0.1.0_linux_amd64.deb',
+    'log-search-desktop_0.1.0_windows_amd64.exe',
   ])
 })
 

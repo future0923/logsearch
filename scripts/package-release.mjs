@@ -33,7 +33,7 @@ function run(command, args, options = {}) {
 }
 
 export function cargoBuildArgs(target = cargoTarget) {
-  const args = ['build', '--release']
+  const args = ['build', '--release', '-p', 'log-search-server']
   if (target) {
     args.push('--target', target)
   }
@@ -42,8 +42,8 @@ export function cargoBuildArgs(target = cargoTarget) {
 
 export function cargoReleaseDir(target = cargoTarget) {
   return target
-    ? join(rootDir, 'backend', 'target', target, 'release')
-    : join(rootDir, 'backend', 'target', 'release')
+    ? join(rootDir, 'target', target, 'release')
+    : join(rootDir, 'target', 'release')
 }
 
 async function copyIfExists(source, target) {
@@ -61,10 +61,10 @@ async function build() {
 
   run('npm', ['ci'], { cwd: join(rootDir, 'frontend') })
   run('npm', ['run', 'build'], { cwd: join(rootDir, 'frontend') })
-  run('cargo', cargoBuildArgs(), { cwd: join(rootDir, 'backend') })
+  run('cargo', cargoBuildArgs())
 
   const binaryName = platform === 'windows' ? `${appName}.exe` : appName
-  const builtBinaryName = platform === 'windows' ? 'backend.exe' : 'backend'
+  const builtBinaryName = platform === 'windows' ? 'log-search-server.exe' : 'log-search-server'
   await cp(join(cargoReleaseDir(), builtBinaryName), join(releaseDir, binaryName))
   await cp(join(rootDir, 'frontend', 'dist'), join(releaseDir, 'frontend'), { recursive: true })
   await cp(join(rootDir, 'config.example.toml'), join(releaseDir, 'config.toml'))

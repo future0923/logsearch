@@ -5,13 +5,23 @@ import { readFile } from 'node:fs/promises'
 import { cargoBuildArgs, cargoReleaseDir, rootDir } from './package-release.mjs'
 
 test('cargoBuildArgs builds default release binary without a target', () => {
-  assert.deepEqual(cargoBuildArgs(''), ['build', '--release'])
+  assert.deepEqual(cargoBuildArgs(''), ['build', '--release', '-p', 'log-search-server'])
 })
 
 test('release workflow avoids Cargo internal target environment variable', async () => {
   const workflow = await readFile(join(rootDir, '.github', 'workflows', 'release.yml'), 'utf8')
   assert.match(workflow, /RELEASE_CARGO_TARGET:/)
   assert.doesNotMatch(workflow, /CARGO_BUILD_TARGET:/)
+})
+
+test('release workflow uploads desktop assets to the same GitHub release', async () => {
+  const workflow = await readFile(join(rootDir, '.github', 'workflows', 'release.yml'), 'utf8')
+  assert.match(workflow, /build-server-release:/)
+  assert.match(workflow, /build-desktop-release:/)
+  assert.match(workflow, /needs: build-server-release/)
+  assert.match(workflow, /npm run build -- \$\{\{ matrix\.args \}\}/)
+  assert.match(workflow, /node scripts\/collect-desktop-release\.mjs/)
+  assert.match(workflow, /dist\/log-search-desktop_\*_\$\{\{ matrix\.package \}\}\*/)
 })
 
 test('release package includes executable upgrade script', async () => {
@@ -39,14 +49,16 @@ test('cargoBuildArgs adds the configured Rust target', () => {
   assert.deepEqual(cargoBuildArgs('x86_64-unknown-linux-musl'), [
     'build',
     '--release',
+    '-p',
+    'log-search-server',
     '--target',
     'x86_64-unknown-linux-musl',
   ])
 })
 
-test('cargoReleaseDir reads target-specific release binaries when cross compiling', () => {
+test('cargoReleaseDir reads workspace target-specific release binaries when cross compiling', () => {
   assert.equal(
     cargoReleaseDir('x86_64-unknown-linux-musl'),
-    join(rootDir, 'backend', 'target', 'x86_64-unknown-linux-musl', 'release'),
+    join(rootDir, 'target', 'x86_64-unknown-linux-musl', 'release'),
   )
 })

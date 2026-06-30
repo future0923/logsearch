@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import './App.css'
+import { createLogSearchClient } from './api'
+import { isDesktopRuntime } from './api/client'
 import Icon from './components/Icon.vue'
 import PreviewPane from './components/PreviewPane.vue'
 import { authenticationChallengeUrl, isAuthenticationChallenge } from './domain/auth'
@@ -24,13 +26,14 @@ import {
   type PreviewMode,
   type SearchHit,
   type SearchResponse,
-  type StatusResponse,
   type TailEventPayload,
   type TailLine,
 } from './domain/logs'
 import { isOverlaySelfClick, shouldOpenResultFromClick } from './resultInteraction'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? ''
+const logSearchClient = createLogSearchClient(API_BASE)
+const desktopRuntime = isDesktopRuntime()
 const CONTEXT_OPTIONS = [0, 2, 5, 10, 20]
 const INITIAL_EXPAND_LINES = 50
 const SEARCH_PAGE_SIZE = 20
@@ -41,6 +44,11 @@ const MAX_TAIL_LINES = 2000
 type PointerPoint = {
   x: number
   y: number
+}
+
+type DragDropPayload = {
+  type: 'enter' | 'over' | 'drop' | 'leave'
+  paths?: string[]
 }
 
 const query = ref('')
@@ -65,10 +73,20 @@ const fileSources = ref<FileSource[]>([])
 const configuredDirectories = ref<DirectorySource[]>([])
 const discoveredFiles = ref<FileSource[]>([])
 const discoveredFilesTruncated = ref(false)
+const desktopConfigPath = ref('')
 const showWatchedFiles = ref(false)
 const selectedFileIds = ref<string[]>([])
 const filePickerOpen = ref(false)
 const filePickerSearch = ref('')
+const sourceManagerOpen = ref(false)
+const desktopDragActive = ref(false)
+const desktopImporting = ref(false)
+const desktopImportMessage = ref('把日志文件或目录拖进来')
+const directoryDrafts = ref<Record<string, {
+  recursive: boolean
+  include: string
+  exclude: string
+}>>({})
 const expandedResultKeys = ref<Set<string>>(new Set())
 const tailFile = ref<FileSource | null>(null)
 const tailInitialLines = ref(10)
@@ -87,11 +105,12 @@ const resultsRef = ref<HTMLElement | null>(null)
 const filePickerRef = ref<HTMLDivElement | null>(null)
 const filePickerInputRef = ref<HTMLInputElement | null>(null)
 const tailViewportRef = ref<HTMLDivElement | null>(null)
-let tailEventSource: EventSource | null = null
+let tailEventSource: { close(): void } | null = null
 let tailOffsetValue: number | null = null
 let tailNextLineNoValue: number | null = null
 let activeTailInitialLines = 10
 let resultPointerDown: PointerPoint | null = null
+let unlistenDesktopDragDrop: (() => void) | null = null
 
 const selectedHit = computed(() => selected.value === null ? null : results.value?.hits[selected.value] ?? null)
 const highlightRegex = computed(() => buildHighlightRegex(query.value, regex.value, caseInsensitive.value, wholeWord.value))
@@ -126,11 +145,13 @@ onMounted(() => {
   const storedTheme = getStoredTheme(window.localStorage)
   if (storedTheme) theme.value = storedTheme
   void loadStatus()
+  void bindDesktopDragDrop()
   document.addEventListener('mousedown', closeFilePickerOnOutsideClick)
 })
 
 onBeforeUnmount(() => {
   tailEventSource?.close()
+  unlistenDesktopDragDrop?.()
   document.removeEventListener('mousedown', closeFilePickerOnOutsideClick)
 })
 
@@ -157,30 +178,59 @@ watch([tailLines, tailAutoScroll, tailPaused], async () => {
 
 async function loadStatus() {
   try {
-    const response = await fetch(`${API_BASE}/api/status`)
-    if (!response.ok) {
-      if (isAuthenticationChallenge(response.status)) {
-        authPending.value = true
-        authMessage.value = '需要登录'
-        return
-      }
-      appReady.value = true
-      return
-    }
-    const payload = (await response.json()) as StatusResponse
-    fileSources.value = payload.fileSources ?? []
-    configuredDirectories.value = payload.configuredDirectories ?? []
-    discoveredFiles.value = payload.discoveredFiles ?? []
-    discoveredFilesTruncated.value = Boolean(payload.discoveredFilesTruncated)
+    const payload = await logSearchClient.status()
+    applyStatus(payload)
     appReady.value = true
     authPending.value = false
-  } catch {
+  } catch (err) {
+    const status = typeof err === 'object' && err !== null && 'status' in err ? Number(err.status) : 0
+    if (isAuthenticationChallenge(status)) {
+      authPending.value = true
+      authMessage.value = '需要登录'
+      return
+    }
     appReady.value = true
     fileSources.value = []
     configuredDirectories.value = []
     discoveredFiles.value = []
     discoveredFilesTruncated.value = false
   }
+}
+
+function applyStatus(payload: {
+  fileSources?: FileSource[]
+  configuredDirectories?: DirectorySource[]
+  discoveredFiles?: FileSource[]
+  discoveredFilesTruncated?: boolean
+  configured?: boolean
+  configPath?: string
+}) {
+  fileSources.value = payload.fileSources ?? []
+  configuredDirectories.value = payload.configuredDirectories ?? []
+  discoveredFiles.value = payload.discoveredFiles ?? []
+  discoveredFilesTruncated.value = Boolean(payload.discoveredFilesTruncated)
+  desktopConfigPath.value = payload.configPath ?? ''
+  syncDirectoryDrafts(configuredDirectories.value)
+}
+
+function syncDirectoryDrafts(directories: DirectorySource[]) {
+  const next: typeof directoryDrafts.value = {}
+  for (const directory of directories) {
+    const existing = directoryDrafts.value[directory.id]
+    next[directory.id] = existing ?? {
+      recursive: directory.recursive,
+      include: (directory.include ?? []).join('\n'),
+      exclude: (directory.exclude ?? []).join('\n'),
+    }
+  }
+  directoryDrafts.value = next
+}
+
+function splitPatterns(value: string) {
+  return value
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
 }
 
 function retryAuthentication() {
@@ -190,35 +240,146 @@ function retryAuthentication() {
   window.location.assign(authenticationChallengeUrl(API_BASE, window.location.href, String(authChallengeCount)))
 }
 
+async function bindDesktopDragDrop() {
+  if (!desktopRuntime || !logSearchClient.addPaths) return
+  try {
+    const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+    unlistenDesktopDragDrop = await getCurrentWebview().onDragDropEvent((event: { payload: DragDropPayload }) => {
+      const type = event.payload.type
+      if (type === 'enter' || type === 'over') {
+        desktopDragActive.value = true
+        desktopImportMessage.value = '松开后导入日志'
+        return
+      }
+      desktopDragActive.value = false
+      if (type === 'drop') {
+        void importDesktopPaths(event.payload.paths ?? [])
+      }
+    })
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function importDesktopPaths(paths: string[]) {
+  if (!paths.length || !logSearchClient.addPaths) return
+  error.value = null
+  desktopImporting.value = true
+  desktopImportMessage.value = `正在导入 ${paths.length} 个路径`
+  try {
+    const payload = await logSearchClient.addPaths(paths, true)
+    applyStatus(payload)
+    desktopImportMessage.value = '已导入，开始搜索'
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+    desktopImportMessage.value = '导入失败'
+  } finally {
+    desktopImporting.value = false
+  }
+}
+
+async function addDesktopFiles() {
+  if (!logSearchClient.addFiles) return
+  error.value = null
+  loading.value = true
+  try {
+    const payload = await logSearchClient.addFiles()
+    applyStatus(payload)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function addDesktopDirectory(recursive = true) {
+  if (!logSearchClient.addDirectory) return
+  error.value = null
+  loading.value = true
+  try {
+    const payload = await logSearchClient.addDirectory(recursive)
+    applyStatus(payload)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function clearDesktopWorkspace() {
+  if (!logSearchClient.clearWorkspace) return
+  error.value = null
+  loading.value = true
+  try {
+    const payload = await logSearchClient.clearWorkspace()
+    applyStatus(payload)
+    results.value = null
+    selected.value = null
+    selectedFileIds.value = []
+    closeTail()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function removeDesktopFile(id: string) {
+  if (!logSearchClient.removeFile) return
+  error.value = null
+  try {
+    applyStatus(await logSearchClient.removeFile(id))
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function removeDesktopDirectory(id: string) {
+  if (!logSearchClient.removeDirectory) return
+  error.value = null
+  try {
+    applyStatus(await logSearchClient.removeDirectory(id))
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function saveDesktopDirectory(id: string) {
+  if (!logSearchClient.updateDirectory) return
+  const draft = directoryDrafts.value[id]
+  if (!draft) return
+  error.value = null
+  try {
+    applyStatus(await logSearchClient.updateDirectory({
+      id,
+      recursive: draft.recursive,
+      include: splitPatterns(draft.include),
+      exclude: splitPatterns(draft.exclude),
+    }))
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
 function connectTail() {
   tailEventSource?.close()
   tailEventSource = null
 
   if (!tailFile.value || tailPaused.value) return
 
-  const params = new URLSearchParams({
+  tailEventSource = logSearchClient.tail({
     fileId: tailFile.value.id,
-    lines: String(activeTailInitialLines),
-  })
-  if (tailOffsetValue !== null && tailNextLineNoValue !== null) {
-    params.set('offset', String(tailOffsetValue))
-    params.set('nextLineNo', String(tailNextLineNoValue))
-  }
-
-  const source = new EventSource(`${API_BASE}/api/tail?${params.toString()}`)
-  tailEventSource = source
-
-  source.addEventListener('tail', (event) => {
-    const payload = JSON.parse((event as MessageEvent).data) as TailEventPayload
+    lines: activeTailInitialLines,
+    offset: tailOffsetValue ?? undefined,
+    nextLineNo: tailNextLineNoValue ?? undefined,
+  }, (payload: TailEventPayload) => {
     tailOffsetValue = payload.offset
     tailNextLineNoValue = payload.nextLineNo
     tailOffset.value = payload.offset
     if (payload.lines.length) {
       tailLines.value = [...tailLines.value, ...payload.lines].slice(-MAX_TAIL_LINES)
     }
-  })
-
-  source.addEventListener('error', () => {
+  }, () => {
     tailError.value = 'Tail 连接已中断'
   })
 }
@@ -271,27 +432,17 @@ function closeTail() {
 }
 
 async function fetchSearchPage(cursor: string | null) {
-  const response = await fetch(`${API_BASE}/api/search`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: query.value,
-      regex: regex.value,
-      caseInsensitive: caseInsensitive.value,
-      wholeWord: wholeWord.value,
-      limit: SEARCH_PAGE_SIZE,
-      cursor,
-      fileIds: selectedFileIds.value,
-      contextBefore: 0,
-      contextAfter: 0,
-    }),
+  return await logSearchClient.search({
+    query: query.value,
+    regex: regex.value,
+    caseInsensitive: caseInsensitive.value,
+    wholeWord: wholeWord.value,
+    limit: SEARCH_PAGE_SIZE,
+    cursor,
+    fileIds: selectedFileIds.value,
+    contextBefore: 0,
+    contextAfter: 0,
   })
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
-  }
-
-  return (await response.json()) as SearchResponse
 }
 
 async function runSearch() {
@@ -368,24 +519,14 @@ async function loadAroundForHit(
   aroundLoading.value = true
   error.value = null
   try {
-    const response = await fetch(`${API_BASE}/api/around`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        path: hit.path,
-        lineNo: hit.lineNo,
-        offset: hit.offset,
-        compressed: isCompressedKind(hit.kind),
-        before,
-        after,
-      }),
+    around.value = await logSearchClient.around({
+      path: hit.path,
+      lineNo: hit.lineNo,
+      offset: hit.offset,
+      compressed: isCompressedKind(hit.kind),
+      before,
+      after,
     })
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-
-    around.value = (await response.json()) as AroundResponse
     aroundBefore.value = before
     aroundAfter.value = after
     previewMode.value = 'around'
@@ -531,7 +672,7 @@ function switchTheme() {
             <div class="brandMark">LOG</div>
             <div>
               <h1>日志检索</h1>
-              <p>索引日志搜索</p>
+              <p>{{ desktopRuntime ? '拖入日志，直接检索' : '日志搜索工作台' }}</p>
             </div>
           </div>
           <button class="themeToggle" type="button" :aria-label="theme === 'light' ? '切换到暗色模式' : '切换到浅色模式'" @click="switchTheme">
@@ -539,6 +680,25 @@ function switchTheme() {
             <span>{{ theme === 'light' ? '暗色模式' : '浅色模式' }}</span>
           </button>
         </header>
+
+        <section
+          v-if="desktopRuntime"
+          class="desktopDropZone"
+          :class="{ active: desktopDragActive, importing: desktopImporting }"
+          aria-label="日志拖拽导入"
+        >
+          <div>
+            <strong>{{ desktopDragActive ? '松开导入日志' : '拖入日志文件或目录' }}</strong>
+            <span>{{ desktopImportMessage }}，支持 .log、.txt 和常见压缩日志</span>
+          </div>
+          <div class="desktopSetupActions">
+            <button type="button" :disabled="loading" @click="addDesktopFiles">选择日志文件</button>
+            <button type="button" :disabled="loading" @click="addDesktopDirectory(true)">选择日志目录</button>
+            <button v-if="fileSources.length || configuredDirectories.length" type="button" :disabled="loading" @click="clearDesktopWorkspace">
+              清空工作台
+            </button>
+          </div>
+        </section>
 
         <form class="searchBar" @submit.prevent="runSearch">
           <div class="searchInputWrap">
@@ -656,17 +816,88 @@ function switchTheme() {
 
       <div class="statusLine">
         <span>{{ configuredDirectories.length }} 个目录</span>
-        <span>{{ discoveredFiles.length }}{{ discoveredFilesTruncated ? '+' : '' }} 个监听文件</span>
+        <span>{{ discoveredFiles.length }}{{ discoveredFilesTruncated ? '+' : '' }} 个扫描文件</span>
+        <span v-if="desktopRuntime && desktopConfigPath">工作台已保存</span>
         <span v-if="results?.hasNext">还有更多</span>
         <span v-if="selectedHit && selected !== null">{{ selected + 1 }} / {{ results?.hits.length }}</span>
         <span v-if="previewMode === 'around'">{{ previewLines.length }} 行预览</span>
         <span v-if="aroundLoading">正在加载行</span>
         <button type="button" class="linkButton" @click="showWatchedFiles = !showWatchedFiles">
-          {{ showWatchedFiles ? '隐藏监听' : '显示监听' }}
+          {{ showWatchedFiles ? '隐藏扫描状态' : '扫描状态' }}
+        </button>
+        <button v-if="desktopRuntime" type="button" class="linkButton" @click="addDesktopFiles">
+          添加文件
+        </button>
+        <button v-if="desktopRuntime" type="button" class="linkButton" @click="addDesktopDirectory(true)">
+          添加目录
+        </button>
+        <button v-if="desktopRuntime" type="button" class="linkButton" @click="sourceManagerOpen = !sourceManagerOpen">
+          {{ sourceManagerOpen ? '隐藏高级设置' : '高级设置' }}
         </button>
       </div>
 
-      <section v-if="showWatchedFiles" class="watchedPanel" aria-label="监听文件">
+      <section v-if="desktopRuntime && sourceManagerOpen" class="sourceManager" aria-label="日志源配置">
+        <div class="sourceManagerHeader">
+          <strong>工作台来源</strong>
+          <span>{{ desktopConfigPath }}</span>
+        </div>
+        <div class="sourceManagerGrid">
+          <section class="sourceGroup">
+            <div class="sourceGroupTitle">
+              <strong>文件</strong>
+              <button type="button" @click="addDesktopFiles">添加文件</button>
+            </div>
+            <div v-if="fileSources.filter((file) => file.source === 'file').length" class="sourceList">
+              <div
+                v-for="file in fileSources.filter((item) => item.source === 'file')"
+                :key="file.id"
+                class="sourceItem"
+              >
+                <div>
+                  <strong>{{ file.id }}</strong>
+                  <span :title="file.path">{{ file.path }}</span>
+                </div>
+                <button type="button" @click="removeDesktopFile(file.id)">删除</button>
+              </div>
+            </div>
+            <div v-else class="sourceEmpty">暂无文件源</div>
+          </section>
+
+          <section class="sourceGroup">
+            <div class="sourceGroupTitle">
+              <strong>目录</strong>
+              <button type="button" @click="addDesktopDirectory(true)">添加目录</button>
+            </div>
+            <div v-if="configuredDirectories.length" class="sourceList">
+              <div v-for="directory in configuredDirectories" :key="directory.id" class="sourceDirectory">
+                <div class="sourceDirectoryHeader">
+                  <div>
+                    <strong>{{ directory.id }}</strong>
+                    <span :title="directory.path">{{ directory.path }}</span>
+                  </div>
+                  <button type="button" @click="removeDesktopDirectory(directory.id)">删除</button>
+                </div>
+                <label class="sourceCheckbox">
+                  <input v-model="directoryDrafts[directory.id].recursive" type="checkbox">
+                  递归子目录
+                </label>
+                <label>
+                  Include
+                  <textarea v-model="directoryDrafts[directory.id].include" rows="2" spellcheck="false" />
+                </label>
+                <label>
+                  Exclude
+                  <textarea v-model="directoryDrafts[directory.id].exclude" rows="2" spellcheck="false" />
+                </label>
+                <button type="button" class="sourceSave" @click="saveDesktopDirectory(directory.id)">保存目录配置</button>
+              </div>
+            </div>
+            <div v-else class="sourceEmpty">暂无目录源</div>
+          </section>
+        </div>
+      </section>
+
+      <section v-if="showWatchedFiles" class="watchedPanel" aria-label="扫描文件">
         <div class="watchedSummary">
           <span>{{ hotFileCount }} 个实时文件</span>
           <span>{{ compressedFileCount }} 个压缩文件</span>
@@ -696,11 +927,20 @@ function switchTheme() {
               追踪
             </button>
           </div>
-          <div v-if="!fileSources.length" class="watchedEmpty">暂无监听文件</div>
+          <div v-if="!fileSources.length" class="watchedEmpty">暂无扫描文件</div>
         </div>
       </section>
 
       <div v-if="error" class="errorPanel">{{ error }}</div>
+
+      <div v-if="desktopRuntime && !results && !fileSources.length" class="desktopEmpty">
+        <strong>把日志拖进窗口就能搜</strong>
+        <span>也可以用按钮选择文件或目录；目录默认递归扫描。</span>
+        <div class="desktopSetupActions">
+          <button type="button" :disabled="loading" @click="addDesktopFiles">添加文件</button>
+          <button type="button" :disabled="loading" @click="addDesktopDirectory(true)">添加目录</button>
+        </div>
+      </div>
 
       <div v-if="results" class="resultLayout resultsOnly">
         <section ref="resultsRef" class="results">

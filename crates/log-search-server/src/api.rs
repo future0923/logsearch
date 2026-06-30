@@ -1,12 +1,10 @@
-use crate::{
+use log_search_core::{
+    app::{LogSearchApp, StatusSnapshot},
     config::{AppConfig, AuthConfig},
     index::{IndexStatus, LogSearchIndex},
     search::{AroundRequest, AroundResponse, SearchRequest, SearchResponse},
     tail::{TailError, TailLine, initial_tail_snapshot, read_new_tail_lines, resolve_tail_path},
-    watcher::{
-        DiscoveredFileKind, DiscoveredFileSource, MAX_DISCOVERED_FILES, discover_files,
-        watched_directories,
-    },
+    watcher::DiscoveredFileSource,
 };
 use axum::{
     Json, Router,
@@ -20,7 +18,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use std::{convert::Infallible, path::PathBuf, sync::Arc, time::Instant};
+use std::{convert::Infallible, path::PathBuf, sync::Arc};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tower_http::{
@@ -31,8 +29,19 @@ use tower_http::{
 
 #[derive(Clone)]
 pub struct AppState {
-    pub config: Arc<AppConfig>,
-    pub index: Arc<LogSearchIndex>,
+    pub app: LogSearchApp,
+}
+
+impl AppState {
+    pub fn new(config: Arc<AppConfig>, index: Arc<LogSearchIndex>) -> Self {
+        Self {
+            app: LogSearchApp::new(config, index),
+        }
+    }
+
+    pub fn config(&self) -> &AppConfig {
+        &self.app.config
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -66,6 +75,8 @@ struct DirectorySourceResponse {
     id: String,
     path: String,
     recursive: bool,
+    include: Vec<String>,
+    exclude: Vec<String>,
     exists: bool,
 }
 
@@ -110,7 +121,7 @@ struct TailEvent {
 pub fn router(state: AppState, static_dir: PathBuf) -> Router {
     let index_html = static_dir.join("index.html");
     let auth = state
-        .config
+        .config()
         .server
         .auth
         .as_ref()
@@ -214,48 +225,18 @@ async fn around(
     State(state): State<AppState>,
     Json(req): Json<AroundRequest>,
 ) -> Result<Json<AroundResponse>, ApiError> {
-    req.validate().map_err(ApiError::bad_request)?;
-    Ok(Json(state.index.read_around(&req)?))
+    state.app.around(req).map(Json).map_err(ApiError::from)
 }
 
 async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
-    let indexing = state.index.status_snapshot();
-    let discovered_files = discover_files(&state.config);
-    let discovered_files_truncated = discovered_files.len() >= MAX_DISCOVERED_FILES;
-    Json(StatusResponse {
-        files: state.config.files.len(),
-        directories: state.config.directories.len(),
-        file_sources: discovered_files.iter().map(file_source_response).collect(),
-        configured_directories: state
-            .config
-            .directories
-            .iter()
-            .map(|directory| DirectorySourceResponse {
-                id: directory.id.clone(),
-                path: directory.path.to_string_lossy().to_string(),
-                recursive: directory.recursive,
-                exists: directory.path.exists(),
-            })
-            .collect(),
-        discovered_files: discovered_files
-            .iter()
-            .map(discovered_file_response)
-            .collect(),
-        discovered_files_truncated,
-        index_dir: state.config.index.dir.to_string_lossy().to_string(),
-        watched_directories: watched_directories(&state.config)
-            .into_iter()
-            .map(|path| path.to_string_lossy().to_string())
-            .collect(),
-        indexing,
-    })
+    Json(status_response(state.app.status()))
 }
 
 async fn tail(
     State(state): State<AppState>,
     Query(query): Query<TailQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let path = resolve_tail_path(&state.config, &query.file_id).map_err(ApiError::from_tail)?;
+    let path = resolve_tail_path(&state.app.config, &query.file_id).map_err(ApiError::from_tail)?;
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(32);
     let lines = query.lines;
     let offset = query.offset;
@@ -305,7 +286,7 @@ async fn tail(
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
 }
 
-fn file_source_response(file: &crate::watcher::DiscoveredFile) -> FileSourceResponse {
+fn file_source_response(file: &log_search_core::watcher::DiscoveredFile) -> FileSourceResponse {
     let directory_id = match &file.source {
         DiscoveredFileSource::Directory { directory_id } => Some(directory_id.clone()),
         DiscoveredFileSource::ConfiguredFile => None,
@@ -320,7 +301,9 @@ fn file_source_response(file: &crate::watcher::DiscoveredFile) -> FileSourceResp
     }
 }
 
-fn discovered_file_response(file: &crate::watcher::DiscoveredFile) -> DiscoveredFileResponse {
+fn discovered_file_response(
+    file: &log_search_core::watcher::DiscoveredFile,
+) -> DiscoveredFileResponse {
     let source = file_source_response(file);
     DiscoveredFileResponse {
         id: source.id,
@@ -336,43 +319,44 @@ async fn search(
     State(state): State<AppState>,
     Json(req): Json<SearchRequest>,
 ) -> Result<Json<SearchResponse>, ApiError> {
-    req.validate().map_err(ApiError::bad_request)?;
-    let started = Instant::now();
-    refresh_index_metadata(&state)?;
-    let (hits, elapsed_ms, truncated, has_next, next_cursor) = state.index.search(&req)?;
-
-    Ok(Json(SearchResponse {
-        total: hits.len(),
-        hits,
-        truncated,
-        has_next,
-        next_cursor,
-        elapsed_ms: elapsed_ms.max(started.elapsed().as_millis()),
-    }))
+    state.app.search(req).map(Json).map_err(ApiError::from)
 }
 
-fn refresh_index_metadata(state: &AppState) -> anyhow::Result<()> {
-    for file in discover_files(&state.config)
-        .into_iter()
-        .filter(|file| file.exists)
-    {
-        match file.kind {
-            DiscoveredFileKind::Hot => {
-                state.index.sync_file_metadata(&file.id, &file.path)?;
-            }
-            DiscoveredFileKind::Gzip
-            | DiscoveredFileKind::Zstd
-            | DiscoveredFileKind::Bzip2
-            | DiscoveredFileKind::Xz => {
-                state.index.sync_compressed_file_metadata(
-                    &file.id,
-                    &file.path,
-                    file.kind.as_str(),
-                )?;
-            }
-        }
+fn status_response(snapshot: StatusSnapshot) -> StatusResponse {
+    StatusResponse {
+        files: snapshot.files,
+        directories: snapshot.directories,
+        file_sources: snapshot
+            .file_sources
+            .iter()
+            .map(file_source_response)
+            .collect(),
+        configured_directories: snapshot
+            .configured_directories
+            .iter()
+            .map(|directory| DirectorySourceResponse {
+                id: directory.id.clone(),
+                path: directory.path.to_string_lossy().to_string(),
+                recursive: directory.recursive,
+                include: directory.include.clone(),
+                exclude: directory.exclude.clone(),
+                exists: directory.exists,
+            })
+            .collect(),
+        discovered_files: snapshot
+            .discovered_files
+            .iter()
+            .map(discovered_file_response)
+            .collect(),
+        discovered_files_truncated: snapshot.discovered_files_truncated,
+        index_dir: snapshot.index_dir.to_string_lossy().to_string(),
+        watched_directories: snapshot
+            .watched_directories
+            .iter()
+            .map(|path| path.to_string_lossy().to_string())
+            .collect(),
+        indexing: snapshot.indexing,
     }
-    Ok(())
 }
 
 pub struct ApiError {
@@ -381,13 +365,6 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn bad_request(error: impl Into<anyhow::Error>) -> Self {
-        Self {
-            status: StatusCode::BAD_REQUEST,
-            error: error.into(),
-        }
-    }
-
     fn from_tail(error: TailError) -> Self {
         let status = match error {
             TailError::EmptyFileId => StatusCode::BAD_REQUEST,
@@ -432,7 +409,7 @@ pub(crate) fn default_tail_lines() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use log_search_core::{
         config::{IndexConfig, LogFileConfig, ServerConfig},
         index::LogSearchIndex,
     };
@@ -517,7 +494,7 @@ mod tests {
         let config = Arc::new(AppConfig {
             server: ServerConfig {
                 addr: "127.0.0.1:0".to_string(),
-                auth: Some(crate::config::AuthConfig {
+                auth: Some(log_search_core::config::AuthConfig {
                     enabled: true,
                     username: username.to_string(),
                     password: password.to_string(),
@@ -533,6 +510,6 @@ mod tests {
         });
         std::fs::write(&config.files[0].path, "").unwrap();
         let index = Arc::new(LogSearchIndex::open_or_create(&config.index.dir).unwrap());
-        (router(AppState { config, index }, static_dir), dir)
+        (router(AppState::new(config, index), static_dir), dir)
     }
 }

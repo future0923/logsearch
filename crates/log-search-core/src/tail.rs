@@ -21,7 +21,7 @@ pub struct TailLine {
     pub content: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TailSnapshot {
     pub path: PathBuf,
     pub offset: u64,

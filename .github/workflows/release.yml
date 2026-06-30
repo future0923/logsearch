@@ -10,8 +10,8 @@ permissions:
   contents: write
 
 jobs:
-  build-release:
-    name: Build ${{ matrix.platform }} package
+  build-server-release:
+    name: Build server ${{ matrix.platform }} package
     strategy:
       fail-fast: false
       matrix:
@@ -75,3 +75,87 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.asset }}
+
+  build-desktop-release:
+    name: Build desktop ${{ matrix.package }} package
+    needs: build-server-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: windows_amd64
+            platform: windows
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc
+          - package: darwin_amd64
+            platform: macos
+            os: macos-15-intel
+            rust_target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - package: darwin_arm64
+            platform: macos
+            os: macos-15
+            rust_target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - package: linux_amd64
+            platform: linux
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            args: --target x86_64-unknown-linux-gnu
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install Linux desktop dependencies
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential curl wget file libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Set desktop version
+        run: node scripts/set-desktop-version.mjs
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0' }}
+
+      - name: Build desktop bundle
+        working-directory: desktop
+        run: npm run build -- ${{ matrix.args }}
+
+      - name: Collect desktop assets
+        run: node scripts/collect-desktop-release.mjs
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0' }}
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+          RELEASE_PACKAGE_SUFFIX: ${{ matrix.package }}
+          RELEASE_RUST_TARGET: ${{ matrix.rust_target }}
+
+      - name: Upload desktop release assets
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: dist/log-search-desktop_*_${{ matrix.package }}*

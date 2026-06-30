@@ -1,13 +1,12 @@
 use anyhow::Context;
-use backend::{
-    api::router,
+use log_search_core::{
     config::AppConfig,
     index::{
         LogSearchIndex, finish_cli_progress_line, rebuild_index_storage, set_cli_progress_started,
     },
-    server::build_app_state,
     watcher::{IndexJob, reconcile_jobs},
 };
+use log_search_server::{api::router, server::build_app_state};
 use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Instant};
 use tracing::info;
@@ -32,8 +31,10 @@ enum Command {
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let default_filter = match args.command {
-        Some(Command::RebuildIndex) | Some(Command::ClearIndex) => "backend=warn,tower_http=warn",
-        None => "backend=info,tower_http=info",
+        Some(Command::RebuildIndex) | Some(Command::ClearIndex) => {
+            "log_search_core=warn,log_search_server=warn,tower_http=warn"
+        }
+        None => "log_search_core=info,log_search_server=info,tower_http=info",
     };
     tracing_subscriber::fmt()
         .with_env_filter(

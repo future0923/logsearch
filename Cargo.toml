@@ -1,0 +1,7 @@
+[workspace]
+members = [
+  "crates/log-search-core",
+  "crates/log-search-server",
+  "desktop/src-tauri",
+]
+resolver = "2"

@@ -212,6 +212,89 @@
   outline-offset: 2px;
 }
 
+.desktopSetup,
+.desktopDropZone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+}
+
+.desktopDropZone {
+  min-height: 76px;
+  border-style: dashed;
+  background: var(--primary-soft);
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.desktopDropZone.active,
+.desktopDropZone.importing {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.desktopSetup div:first-child,
+.desktopDropZone div:first-child,
+.desktopEmpty {
+  min-width: 0;
+}
+
+.desktopSetup strong,
+.desktopDropZone strong,
+.desktopEmpty strong {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.desktopSetup span,
+.desktopDropZone span,
+.desktopEmpty span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.desktopSetupActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.desktopSetupActions button {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.desktopSetupActions button + button {
+  background: var(--panel-bg);
+  color: var(--text);
+}
+
+.desktopSetupActions button:last-child:not(:first-child) {
+  background: var(--soft-bg);
+  color: var(--muted);
+}
+
+.desktopSetupActions button:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
 .searchBar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 112px;
@@ -552,6 +635,142 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.sourceManager {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+}
+
+.sourceManagerHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text);
+}
+
+.sourceManagerHeader span {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sourceManagerGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 12px;
+}
+
+.sourceGroup {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sourceGroupTitle,
+.sourceDirectoryHeader,
+.sourceItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sourceGroupTitle button,
+.sourceItem button,
+.sourceDirectoryHeader button,
+.sourceSave {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--soft-bg);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.sourceList {
+  display: grid;
+  gap: 8px;
+}
+
+.sourceItem,
+.sourceDirectory {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--soft-bg);
+}
+
+.sourceItem > div,
+.sourceDirectoryHeader > div {
+  min-width: 0;
+}
+
+.sourceItem strong,
+.sourceDirectory strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sourceItem span,
+.sourceDirectory span,
+.sourceEmpty {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sourceDirectory {
+  display: grid;
+  gap: 8px;
+}
+
+.sourceDirectory label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sourceCheckbox {
+  display: inline-flex !important;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 7px !important;
+  justify-content: start;
+}
+
+.sourceDirectory textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.sourceSave {
+  justify-self: start;
+  background: var(--primary);
+  color: #ffffff;
 }
 
 .watchedPanel {
@@ -1127,6 +1346,18 @@ mark {
   color: var(--text);
 }
 
+.desktopEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-height: 260px;
+  padding: 32px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  text-align: center;
+}
+
 @media (max-width: 980px) {
   .resultLayout {
     grid-template-columns: 1fr;
@@ -1146,6 +1377,29 @@ mark {
   .previewExpanded,
   .tailPanel {
     height: 100%;
+  }
+
+  .desktopSetup,
+  .desktopDropZone {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .desktopSetupActions {
+    width: 100%;
+  }
+
+  .desktopSetupActions button {
+    flex: 1 1 150px;
+  }
+
+  .sourceManagerGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .sourceManagerHeader {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
