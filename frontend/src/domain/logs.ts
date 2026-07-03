@@ -55,6 +55,19 @@ export type StatusResponse = {
   configured?: boolean
 }
 
+export type FileSystemEntry = {
+  name: string
+  path: string
+  isDir: boolean
+  isFile: boolean
+}
+
+export type FileSystemListResponse = {
+  path: string
+  parent?: string | null
+  entries: FileSystemEntry[]
+}
+
 export type AroundResponse = {
   path: string
   centerLineNo: number

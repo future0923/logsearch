@@ -10,6 +10,7 @@ target/
 frontend/node_modules/
 frontend/dist/
 desktop/node_modules/
+desktop/tauri.dev.local.json
 
 samples/console.log
 /.superpowers/

@@ -8,6 +8,7 @@ use log_search_core::{
     watcher::{DiscoveredFile, DiscoveredFileSource},
 };
 use serde::Serialize;
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -47,6 +48,36 @@ pub struct DesktopDirectorySource {
     include: Vec<String>,
     exclude: Vec<String>,
     exists: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopConnectionConfigResponse {
+    path: String,
+    source: String,
+}
+
+#[tauri::command]
+pub fn desktop_load_connections(app: AppHandle) -> Result<DesktopConnectionConfigResponse, String> {
+    let path = desktop_connections_path(&app_data_dir(&app)?);
+    let source = if path.exists() {
+        fs::read_to_string(&path).map_err(error_string)?
+    } else {
+        String::new()
+    };
+    Ok(DesktopConnectionConfigResponse {
+        path: path.to_string_lossy().to_string(),
+        source,
+    })
+}
+
+#[tauri::command]
+pub fn desktop_save_connections(app: AppHandle, source: String) -> Result<String, String> {
+    let data_dir = app_data_dir(&app)?;
+    fs::create_dir_all(&data_dir).map_err(error_string)?;
+    let path = desktop_connections_path(&data_dir);
+    fs::write(&path, source).map_err(error_string)?;
+    Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -235,6 +266,10 @@ pub fn desktop_update_directory(
 
 fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(error_string)
+}
+
+fn desktop_connections_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("client-connections.json")
 }
 
 fn update_config(

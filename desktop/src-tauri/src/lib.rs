@@ -8,6 +8,8 @@ pub fn run() {
         .manage(state::DesktopState::default())
         .invoke_handler(tauri::generate_handler![
             commands::desktop_status,
+            commands::desktop_load_connections,
+            commands::desktop_save_connections,
             commands::desktop_search,
             commands::desktop_around,
             commands::desktop_tail_snapshot,

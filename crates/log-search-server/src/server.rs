@@ -1,13 +1,20 @@
 use crate::api::AppState;
-use log_search_core::{
-    config::AppConfig,
-    index::LogSearchIndex,
-};
-use std::sync::Arc;
+use log_search_core::{config::AppConfig, index::LogSearchIndex};
+use std::{path::PathBuf, sync::Arc};
 
 pub fn build_app_state(config: Arc<AppConfig>, index: Arc<LogSearchIndex>) -> AppState {
-    let state = AppState::new(config, index);
-    state.app.start_background_indexing();
+    build_app_state_with_config_path(config, index, PathBuf::from("config.toml"))
+}
+
+pub fn build_app_state_with_config_path(
+    config: Arc<AppConfig>,
+    index: Arc<LogSearchIndex>,
+    config_path: PathBuf,
+) -> AppState {
+    let state = AppState::with_config_path(config, index, config_path);
+    if let Ok(app) = state.app() {
+        app.start_background_indexing();
+    }
     state
 }
 

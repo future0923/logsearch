@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
+
+test('desktop workspace keeps search primary and moves management into settings', async () => {
+  const source = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+
+  assert.match(source, /class="settingsButton"/)
+  assert.match(source, /class="settingsSidebar"/)
+  assert.match(source, /搜索来源/)
+  assert.match(source, /已扫描文件/)
+  assert.match(source, /连接/)
+  assert.doesNotMatch(source, /class="workspaceSidebar"/)
+  assert.doesNotMatch(source, /class="connectionManageButton"/)
+  assert.doesNotMatch(source, /class="connectionSelect"/)
+  assert.doesNotMatch(source, /隐藏扫描状态/)
+  assert.doesNotMatch(source, /隐藏高级设置/)
+})
+
+test('desktop connection settings open as a card list before navigating to an editor page', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+
+  assert.match(appSource, /connectionPageMode/)
+  assert.match(appSource, /class="connectionListPage"/)
+  assert.match(appSource, /class="connectionEditorPage"/)
+  assert.match(appSource, /class="remoteConnectionSourcePage"/)
+  assert.match(appSource, /class="remoteSourceNav"/)
+  assert.match(appSource, /返回连接列表/)
+  assert.match(cssSource, /\.connectionListPage\s*\{/)
+  assert.match(cssSource, /\.connectionEditorPage\s*\{/)
+  assert.match(cssSource, /\.remoteConnectionSourcePage\s*\{/)
+  assert.match(cssSource, /\.remoteSourceNav\s*\{/)
+  assert.doesNotMatch(appSource, /class="connectionMetricGrid"/)
+  assert.doesNotMatch(appSource, /class="connectionWorkspace"/)
+  assert.doesNotMatch(appSource, /class="connectionDetail"/)
+})
+
+test('desktop connection cards keep only useful actions and local detail avoids password form noise', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  const cardGridStart = appSource.indexOf('class="connectionCardGrid"')
+  const connectionEmptyStart = appSource.indexOf('v-if="!remoteConnections.length"', cardGridStart)
+  const cardBlock = appSource.slice(cardGridStart, connectionEmptyStart)
+
+  assert.match(appSource, /class="connectionLocalSummary"/)
+  assert.match(appSource, /v-if="connectionDraft\.id === 'local'"/)
+  assert.match(appSource, /v-else class="connectionForm"/)
+  assert.match(appSource, /打开搜索来源/)
+  assert.match(cardBlock, /管理/)
+  assert.match(cardBlock, /编辑/)
+  assert.match(cardBlock, /删除/)
+  assert.match(cardBlock, /<small>\{\{ connection\.username \? `账号 \$\{connection\.username\}` : '无需认证' \}\}<\/small>/)
+  assert.doesNotMatch(cardBlock, /使用/)
+  assert.doesNotMatch(cardBlock, /远程服务/)
+  assert.doesNotMatch(cardBlock, /class="connectionTypeBadge"/)
+  assert.doesNotMatch(cardBlock, /class="connectionCardFooter"/)
+  assert.doesNotMatch(appSource, /class="connectionCardStatus"/)
+  assert.doesNotMatch(appSource, /正在使用/)
+  assert.doesNotMatch(appSource, /未使用/)
+  assert.match(cssSource, /\.connectionCard\s*\{[^}]*grid-template-columns: 36px minmax\(0, 1fr\) auto;/s)
+  assert.match(cssSource, /\.connectionCardMain strong\s*\{[^}]*font-size: 15px;[^}]*font-weight: 600;/s)
+  assert.match(cssSource, /\.connectionCardMain small\s*\{[^}]*font-weight: 500;/s)
+  assert.match(cssSource, /\.connectionCardActions button\s*\{[^}]*font-weight: 600;/s)
+  assert.doesNotMatch(cssSource, /-webkit-font-smoothing:\s*antialiased/)
+  assert.doesNotMatch(cssSource, /text-rendering:\s*optimizeLegibility/)
+  assert.doesNotMatch(cssSource, /font-synthesis-weight/)
+  assert.doesNotMatch(cssSource, /font-weight:\s*650/)
+  assert.match(cssSource, /\.connectionLocalSummary\s*\{/)
+  assert.doesNotMatch(cssSource, /\.connectionTypeBadge\s*\{/)
+  assert.doesNotMatch(cssSource, /\.connectionCardFooter\s*\{/)
+  assert.doesNotMatch(cssSource, /\.connectionCardStatus\s*\{/)
+})
+
+test('desktop connection count only includes remote connections', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+
+  assert.match(appSource, /remoteConnections/)
+  assert.match(appSource, /共 \{\{ remoteConnectionCount \}\} 个远程连接/)
+  assert.doesNotMatch(appSource, /共 \{\{ connections\.length \}\} 个连接/)
+  assert.doesNotMatch(appSource, /当前使用 \{\{ activeConnection\.name \}\}/)
+  assert.doesNotMatch(appSource, /v-for="connection in connections"/)
+})
+
+test('main search target can switch between local and selected remote connection', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  const activeConnectionWatchStart = appSource.indexOf('watch(activeConnectionId')
+  const themeWatchStart = appSource.indexOf('watch(theme')
+  const activeConnectionWatch = appSource.slice(activeConnectionWatchStart, themeWatchStart)
+
+  assert.match(appSource, /const searchTarget = ref<SearchTarget>\('local'\)/)
+  assert.match(appSource, /class="searchTargetSwitch"/)
+  assert.match(appSource, /@click="switchSearchTarget\('local'\)"/)
+  assert.match(appSource, /@click="switchSearchTarget\('remote'\)"/)
+  assert.match(appSource, /searchTarget\.value === 'remote' && selectedRemoteConnection\.value/)
+  assert.doesNotMatch(appSource, /function useRemoteConnection/)
+  assert.match(activeConnectionWatch, /if \(searchTarget\.value !== 'remote'\) return/)
+  assert.match(cssSource, /\.searchTargetSwitch\s*\{/)
+})
+
+test('remote source management uses server path input instead of local pickers', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+
+  assert.match(appSource, /remoteSourceDraft/)
+  assert.match(appSource, /remoteBrowserPath/)
+  assert.match(appSource, /remoteBrowserEntries/)
+  assert.match(appSource, /class="remoteSourcePanel"/)
+  assert.match(appSource, /class="remoteBrowserPanel"/)
+  assert.match(appSource, /添加远程文件/)
+  assert.match(appSource, /添加远程目录/)
+  assert.match(appSource, /浏览远程目录/)
+  assert.match(appSource, /addRemoteSourcePath/)
+  assert.match(appSource, /loadRemoteDirectory/)
+  assert.match(cssSource, /\.remoteSourcePanel\s*\{/)
+  assert.match(cssSource, /\.remoteBrowserPanel\s*\{/)
+})
+
+test('workspace settings stay local and remote sources live under connections', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const listStart = appSource.indexOf('class="connectionListPage"')
+  const remoteStart = appSource.indexOf('class="remoteConnectionSourcePage"')
+
+  assert.match(appSource, /workspaceFileSources/)
+  assert.match(appSource, /workspaceConfiguredDirectories/)
+  assert.match(appSource, /workspaceDiscoveredFiles/)
+  assert.match(appSource, /addWorkspaceFiles/)
+  assert.match(appSource, /class="remoteConnectionSourceManager"/)
+  assert.match(appSource, /connectionPageMode === 'remoteSources'/)
+  assert.match(appSource, /class="remoteSourceNav"/)
+  assert.match(appSource, /v-if="activeConnection\.id !== 'local'" class="remoteConnectionSourceManager"/)
+  assert.match(appSource, /远程服务 · \{\{ selectedRemoteConnectionLabel \}\}/)
+  assert.doesNotMatch(appSource, /<strong>当前远程服务<\/strong>/)
+  assert.doesNotMatch(appSource, /<strong>日志来源<\/strong>/)
+  assert.match(appSource, /class="connectionListPage"[\s\S]*class="connectionCardGrid"[\s\S]*<\/div>\s*<\/section>\s*<section v-else-if="connectionPageMode === 'remoteSources'"/)
+  assert.ok(listStart > 0)
+  assert.ok(remoteStart > listStart)
+  assert.doesNotMatch(appSource, /v-if="!localWorkbenchActive" class="remoteSourcePanel"/)
+})
+
+test('remote management does not switch settings tab or search target', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const resetStart = appSource.indexOf('function resetConnectionState()')
+  const startNewStart = appSource.indexOf('function startNewConnection()')
+  const resetBlock = appSource.slice(resetStart, startNewStart)
+  const openStart = appSource.indexOf('function openRemoteSources')
+  const sourceSettingsStart = appSource.indexOf('function openSourceSettingsFromLocalConnection')
+  const openBlock = appSource.slice(openStart, sourceSettingsStart)
+
+  assert.ok(resetStart > 0)
+  assert.ok(openStart > 0)
+  assert.doesNotMatch(resetBlock, /activeSettingsPanel\.value = 'sources'/)
+  assert.doesNotMatch(openBlock, /searchTarget\.value = 'remote'/)
+  assert.match(openBlock, /activeSettingsPanel\.value = 'connections'/)
+  assert.match(openBlock, /connectionPageMode\.value = 'remoteSources'/)
+  assert.match(openBlock, /void loadRemoteManagementStatus\(\)/)
+  assert.match(appSource, /function remoteManagementClient\(\)/)
+  assert.match(appSource, /async function loadRemoteManagementStatus\(\)/)
+  assert.match(appSource, /const client = remoteManagementClient\(\)/)
+})
+
+test('closing settings restores the active search status after remote management', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const closeStart = appSource.indexOf('function closeSettingsPanel()')
+  const backStart = appSource.indexOf('function backToConnectionList()')
+  const closeBlock = appSource.slice(closeStart, backStart)
+
+  assert.ok(closeStart > 0)
+  assert.ok(backStart > closeStart)
+  assert.match(closeBlock, /void loadStatus\(\)/)
+})
+
+test('remote source page keeps panels aligned at the same width', async () => {
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+
+  assert.match(cssSource, /\.remoteSourceNav\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/s)
+  assert.match(cssSource, /\.remoteSourcePanel\s*\{[^}]*grid-template-columns: 1fr/s)
+  assert.match(cssSource, /\.remoteConnectionSourceManager \.remoteWatchedPanel\s*\{[^}]*width: 100%;[^}]*margin: 0;/s)
+})
+
+test('saving a connection returns to the connection list', async () => {
+  const appSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const saveStart = appSource.indexOf('function saveConnectionDraft()')
+  const removeStart = appSource.indexOf('function removeConnection(')
+  const saveBlock = appSource.slice(saveStart, removeStart)
+
+  assert.ok(saveStart > 0)
+  assert.ok(removeStart > saveStart)
+  assert.match(saveBlock, /activeConnectionId\.value = next\.id/)
+  assert.match(saveBlock, /connectionPageMode\.value = 'list'/)
+  assert.match(saveBlock, /activeSettingsPanel\.value = 'connections'/)
+  assert.doesNotMatch(saveBlock, /connectionPageMode\.value = 'remoteSources'/)
+})
+
+test('settings surfaces use theme variables for dark mode', async () => {
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+
+  assert.match(cssSource, /--settings-page-bg:/)
+  assert.match(cssSource, /--settings-content-bg:/)
+  assert.match(cssSource, /--settings-sidebar-bg:/)
+  assert.match(cssSource, /\.settingsContent\s*\{[^}]*background: var\(--settings-content-bg\)/s)
+  assert.match(cssSource, /\.connectionSettingsContent\s*\{[^}]*background: var\(--settings-page-bg\)/s)
+  assert.match(cssSource, /\.settingsSidebar\s*\{[^}]*background: var\(--settings-sidebar-bg\)/s)
+  assert.match(cssSource, /\.connectionCardIcon,\s*\n\.connectionLocalIcon\s*\{[^}]*background: var\(--icon-bg\)/s)
+})
+
+test('settings visuals avoid translucent fuzzy surfaces', async () => {
+  const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+
+  assert.match(cssSource, /--settings-sidebar-bg: #[0-9a-fA-F]{6};/)
+  assert.match(cssSource, /--settings-search-bg: #[0-9a-fA-F]{6};/)
+  assert.match(cssSource, /--settings-control-bg: #[0-9a-fA-F]{6};/)
+  assert.doesNotMatch(cssSource, /--settings-sidebar-bg: linear-gradient/)
+  assert.doesNotMatch(cssSource, /--settings-search-bg: rgba/)
+  assert.match(cssSource, /\.settingsSidebar strong\s*\{[^}]*font-size: 14px;[^}]*font-weight: 800;/s)
+})

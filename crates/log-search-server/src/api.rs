@@ -1,11 +1,3 @@
-use log_search_core::{
-    app::{LogSearchApp, StatusSnapshot},
-    config::{AppConfig, AuthConfig},
-    index::{IndexStatus, LogSearchIndex},
-    search::{AroundRequest, AroundResponse, SearchRequest, SearchResponse},
-    tail::{TailError, TailLine, initial_tail_snapshot, read_new_tail_lines, resolve_tail_path},
-    watcher::DiscoveredFileSource,
-};
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -17,8 +9,20 @@ use axum::{
     },
     routing::{get, post},
 };
+use log_search_core::{
+    app::{LogSearchApp, StatusSnapshot},
+    config::{AppConfig, AuthConfig},
+    index::{IndexStatus, LogSearchIndex},
+    search::{AroundRequest, AroundResponse, SearchRequest, SearchResponse},
+    tail::{TailError, TailLine, initial_tail_snapshot, read_new_tail_lines, resolve_tail_path},
+    watcher::DiscoveredFileSource,
+};
 use serde::{Deserialize, Serialize};
-use std::{convert::Infallible, path::PathBuf, sync::Arc};
+use std::{
+    convert::Infallible,
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tower_http::{
@@ -29,18 +33,46 @@ use tower_http::{
 
 #[derive(Clone)]
 pub struct AppState {
-    pub app: LogSearchApp,
+    config_path: PathBuf,
+    app: Arc<RwLock<LogSearchApp>>,
 }
 
 impl AppState {
     pub fn new(config: Arc<AppConfig>, index: Arc<LogSearchIndex>) -> Self {
+        Self::with_config_path(config, index, PathBuf::from("config.toml"))
+    }
+
+    pub fn with_config_path(
+        config: Arc<AppConfig>,
+        index: Arc<LogSearchIndex>,
+        config_path: PathBuf,
+    ) -> Self {
         Self {
-            app: LogSearchApp::new(config, index),
+            config_path,
+            app: Arc::new(RwLock::new(LogSearchApp::new(config, index))),
         }
     }
 
-    pub fn config(&self) -> &AppConfig {
-        &self.app.config
+    pub fn app(&self) -> Result<LogSearchApp, ApiError> {
+        self.app
+            .read()
+            .map(|app| app.clone())
+            .map_err(|_| ApiError::internal("app state lock poisoned"))
+    }
+
+    pub fn config(&self) -> Result<Arc<AppConfig>, ApiError> {
+        Ok(self.app()?.config)
+    }
+
+    fn replace_config(&self, config: AppConfig) -> Result<(), ApiError> {
+        let current = self.app()?;
+        let next = LogSearchApp::new(Arc::new(config), current.index);
+        next.start_background_indexing();
+        *self
+            .app
+            .write()
+            .map_err(|_| ApiError::internal("app state lock poisoned"))? = next;
+        Ok(())
     }
 }
 
@@ -109,6 +141,37 @@ struct TailQuery {
     next_line_no: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddPathsRequest {
+    paths: Vec<String>,
+    #[serde(default)]
+    recursive: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoveSourceRequest {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateDirectoryRequest {
+    id: String,
+    recursive: bool,
+    #[serde(default)]
+    include: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FsListQuery {
+    path: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TailEvent {
@@ -118,21 +181,44 @@ struct TailEvent {
     lines: Vec<TailLine>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FsListEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    is_file: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FsListResponse {
+    path: String,
+    parent: Option<String>,
+    entries: Vec<FsListEntry>,
+}
+
 pub fn router(state: AppState, static_dir: PathBuf) -> Router {
     let index_html = static_dir.join("index.html");
-    let auth = state
-        .config()
-        .server
-        .auth
-        .as_ref()
-        .filter(|auth| auth.enabled)
-        .cloned();
+    let auth = state.config().ok().and_then(|config| {
+        config
+            .server
+            .auth
+            .as_ref()
+            .filter(|auth| auth.enabled)
+            .cloned()
+    });
 
     let app = Router::new()
         .route("/api/status", get(status))
         .route("/api/search", post(search))
         .route("/api/around", post(around))
         .route("/api/tail", get(tail))
+        .route("/api/fs/list", get(list_fs))
+        .route("/api/sources/paths", post(add_paths))
+        .route("/api/sources/files/remove", post(remove_file))
+        .route("/api/sources/directories/remove", post(remove_directory))
+        .route("/api/sources/directories/update", post(update_directory))
         .fallback_service(ServeDir::new(&static_dir).fallback(ServeFile::new(index_html)))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http());
@@ -225,18 +311,19 @@ async fn around(
     State(state): State<AppState>,
     Json(req): Json<AroundRequest>,
 ) -> Result<Json<AroundResponse>, ApiError> {
-    state.app.around(req).map(Json).map_err(ApiError::from)
+    state.app()?.around(req).map(Json).map_err(ApiError::from)
 }
 
-async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
-    Json(status_response(state.app.status()))
+async fn status(State(state): State<AppState>) -> Result<Json<StatusResponse>, ApiError> {
+    Ok(Json(status_response(state.app()?.status())))
 }
 
 async fn tail(
     State(state): State<AppState>,
     Query(query): Query<TailQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let path = resolve_tail_path(&state.app.config, &query.file_id).map_err(ApiError::from_tail)?;
+    let app = state.app()?;
+    let path = resolve_tail_path(&app.config, &query.file_id).map_err(ApiError::from_tail)?;
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(32);
     let lines = query.lines;
     let offset = query.offset;
@@ -286,6 +373,47 @@ async fn tail(
     Ok(Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default()))
 }
 
+async fn list_fs(Query(query): Query<FsListQuery>) -> Result<Json<FsListResponse>, ApiError> {
+    let path = query
+        .path
+        .filter(|path| !path.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let path = path
+        .canonicalize()
+        .map_err(|error| ApiError::bad_request(format!("failed to open path: {error}")))?;
+    if !path.is_dir() {
+        return Err(ApiError::bad_request("path is not a directory"));
+    }
+
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(&path).map_err(ApiError::from)? {
+        let entry = entry.map_err(ApiError::from)?;
+        let entry_path = entry.path();
+        let file_type = entry.file_type().map_err(ApiError::from)?;
+        entries.push(FsListEntry {
+            name: entry.file_name().to_string_lossy().to_string(),
+            path: entry_path.to_string_lossy().to_string(),
+            is_dir: file_type.is_dir(),
+            is_file: file_type.is_file(),
+        });
+    }
+    entries.sort_by(|left, right| {
+        right
+            .is_dir
+            .cmp(&left.is_dir)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+
+    Ok(Json(FsListResponse {
+        parent: path
+            .parent()
+            .map(|parent| parent.to_string_lossy().to_string()),
+        path: path.to_string_lossy().to_string(),
+        entries,
+    }))
+}
+
 fn file_source_response(file: &log_search_core::watcher::DiscoveredFile) -> FileSourceResponse {
     let directory_id = match &file.source {
         DiscoveredFileSource::Directory { directory_id } => Some(directory_id.clone()),
@@ -319,7 +447,78 @@ async fn search(
     State(state): State<AppState>,
     Json(req): Json<SearchRequest>,
 ) -> Result<Json<SearchResponse>, ApiError> {
-    state.app.search(req).map(Json).map_err(ApiError::from)
+    state.app()?.search(req).map(Json).map_err(ApiError::from)
+}
+
+async fn add_paths(
+    State(state): State<AppState>,
+    Json(req): Json<AddPathsRequest>,
+) -> Result<Json<StatusResponse>, ApiError> {
+    if req.paths.is_empty() {
+        return status(State(state)).await;
+    }
+    update_config(&state, |config| {
+        for path in req.paths {
+            add_path_source(config, Path::new(&path), req.recursive)?;
+        }
+        Ok(())
+    })?;
+    status(State(state)).await
+}
+
+async fn remove_file(
+    State(state): State<AppState>,
+    Json(req): Json<RemoveSourceRequest>,
+) -> Result<Json<StatusResponse>, ApiError> {
+    update_config(&state, |config| {
+        if !config.remove_file(&req.id) {
+            anyhow::bail!("file source not found: {}", req.id);
+        }
+        Ok(())
+    })?;
+    status(State(state)).await
+}
+
+async fn remove_directory(
+    State(state): State<AppState>,
+    Json(req): Json<RemoveSourceRequest>,
+) -> Result<Json<StatusResponse>, ApiError> {
+    update_config(&state, |config| {
+        if !config.remove_directory(&req.id) {
+            anyhow::bail!("directory source not found: {}", req.id);
+        }
+        Ok(())
+    })?;
+    status(State(state)).await
+}
+
+async fn update_directory(
+    State(state): State<AppState>,
+    Json(req): Json<UpdateDirectoryRequest>,
+) -> Result<Json<StatusResponse>, ApiError> {
+    update_config(&state, |config| {
+        config.update_directory(&req.id, req.recursive, req.include, req.exclude)
+    })?;
+    status(State(state)).await
+}
+
+fn update_config(
+    state: &AppState,
+    update: impl FnOnce(&mut AppConfig) -> anyhow::Result<()>,
+) -> Result<(), ApiError> {
+    let mut config = (*state.config()?).clone();
+    update(&mut config).map_err(ApiError::from)?;
+    config.save(&state.config_path).map_err(ApiError::from)?;
+    state.replace_config(config)
+}
+
+fn add_path_source(config: &mut AppConfig, path: &Path, recursive: bool) -> anyhow::Result<()> {
+    if path.is_dir() {
+        config.upsert_directory(path.to_path_buf(), recursive)?;
+    } else {
+        config.upsert_file(path.to_path_buf())?;
+    }
+    Ok(())
 }
 
 fn status_response(snapshot: StatusSnapshot) -> StatusResponse {
@@ -365,6 +564,20 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    fn internal(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            error: anyhow::anyhow!(message.into()),
+        }
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            error: anyhow::anyhow!(message.into()),
+        }
+    }
+
     fn from_tail(error: TailError) -> Self {
         let status = match error {
             TailError::EmptyFileId => StatusCode::BAD_REQUEST,
@@ -409,13 +622,13 @@ pub(crate) fn default_tail_lines() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, header},
+    };
     use log_search_core::{
         config::{IndexConfig, LogFileConfig, ServerConfig},
         index::LogSearchIndex,
-    };
-    use axum::{
-        body::Body,
-        http::{Request, header},
     };
     use tower::ServiceExt;
 
@@ -483,6 +696,111 @@ mod tests {
             response.headers().get(header::WWW_AUTHENTICATE).unwrap(),
             "Basic realm=\"Log Search\""
         );
+    }
+
+    #[tokio::test]
+    async fn router_adds_remote_paths_to_config_and_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let static_dir = dir.path().join("static");
+        let config_path = dir.path().join("config.toml");
+        let index_dir = dir.path().join("index");
+        let log_path = dir.path().join("remote.log");
+        std::fs::create_dir(&static_dir).unwrap();
+        std::fs::write(static_dir.join("index.html"), "<!doctype html>").unwrap();
+        std::fs::write(&log_path, "hello\n").unwrap();
+        let config = AppConfig {
+            server: ServerConfig {
+                addr: "127.0.0.1:0".to_string(),
+                auth: None,
+            },
+            index: IndexConfig {
+                dir: index_dir.clone(),
+            },
+            files: Vec::new(),
+            directories: Vec::new(),
+        };
+        config.save(&config_path).unwrap();
+        let index = Arc::new(LogSearchIndex::open_or_create(&index_dir).unwrap());
+        let state = AppState::with_config_path(Arc::new(config), index, config_path.clone());
+        let app = router(state, static_dir);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/sources/paths")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(format!(
+                        r#"{{"paths":["{}"],"recursive":false}}"#,
+                        log_path.display()
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["files"], 1);
+        let saved = AppConfig::load(config_path).unwrap();
+        assert_eq!(saved.files.len(), 1);
+        assert_eq!(
+            json["fileSources"][0]["path"],
+            saved.files[0].path.to_string_lossy().as_ref()
+        );
+    }
+
+    #[tokio::test]
+    async fn router_lists_remote_filesystem_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("logs");
+        let child_dir = root.join("archive");
+        let child_file = root.join("app.log");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&child_dir).unwrap();
+        std::fs::write(&child_file, "hello\n").unwrap();
+        let static_dir = dir.path().join("static");
+        let config_path = dir.path().join("config.toml");
+        let index_dir = dir.path().join("index");
+        std::fs::create_dir(&static_dir).unwrap();
+        std::fs::write(static_dir.join("index.html"), "<!doctype html>").unwrap();
+        let config = Arc::new(AppConfig {
+            server: ServerConfig {
+                addr: "127.0.0.1:0".to_string(),
+                auth: None,
+            },
+            index: IndexConfig {
+                dir: index_dir.clone(),
+            },
+            files: Vec::new(),
+            directories: Vec::new(),
+        });
+        let index = Arc::new(LogSearchIndex::open_or_create(&index_dir).unwrap());
+        let app = router(
+            AppState::with_config_path(config, index, config_path),
+            static_dir,
+        );
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/fs/list?path={}", root.to_string_lossy()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        assert_eq!(json["path"], canonical_root.to_string_lossy().as_ref());
+        assert_eq!(json["entries"][0]["name"], "archive");
+        assert_eq!(json["entries"][0]["isDir"], true);
+        assert_eq!(json["entries"][1]["name"], "app.log");
+        assert_eq!(json["entries"][1]["isFile"], true);
     }
 
     fn test_router_with_auth(username: &str, password: &str) -> (Router, tempfile::TempDir) {

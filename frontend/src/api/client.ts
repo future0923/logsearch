@@ -1,4 +1,4 @@
-import type { AroundResponse, SearchResponse, StatusResponse, TailEventPayload } from '../domain/logs'
+import type { AroundResponse, FileSystemListResponse, SearchResponse, StatusResponse, TailEventPayload } from '../domain/logs'
 
 export type SearchPayload = {
   query: string
@@ -37,6 +37,7 @@ export type LogSearchClient = {
   search(payload: SearchPayload): Promise<SearchResponse>
   around(payload: AroundPayload): Promise<AroundResponse>
   tail(payload: TailPayload, onTail: (payload: TailEventPayload) => void, onError: () => void): TailSubscription
+  listFiles?(path: string): Promise<FileSystemListResponse>
   addFiles?(): Promise<StatusResponse>
   addPaths?(paths: string[], recursive: boolean): Promise<StatusResponse>
   addDirectory?(recursive: boolean): Promise<StatusResponse>

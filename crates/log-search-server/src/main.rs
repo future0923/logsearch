@@ -1,4 +1,5 @@
 use anyhow::Context;
+use clap::{Parser, Subcommand};
 use log_search_core::{
     config::AppConfig,
     index::{
@@ -6,8 +7,7 @@ use log_search_core::{
     },
     watcher::{IndexJob, reconcile_jobs},
 };
-use log_search_server::{api::router, server::build_app_state};
-use clap::{Parser, Subcommand};
+use log_search_server::api::router;
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Instant};
 use tracing::info;
 
@@ -43,7 +43,8 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let config = Arc::new(AppConfig::load(&args.config).context("failed to load config")?);
+    let config_path = PathBuf::from(&args.config);
+    let config = Arc::new(AppConfig::load(&config_path).context("failed to load config")?);
 
     match args.command {
         Some(Command::ClearIndex) => {
@@ -114,7 +115,8 @@ async fn main() -> anyhow::Result<()> {
     let index = Arc::new(LogSearchIndex::open_or_create(&config.index.dir)?);
 
     let addr: SocketAddr = config.server.addr.parse()?;
-    let state = build_app_state(config, index);
+    let state =
+        log_search_server::server::build_app_state_with_config_path(config, index, config_path);
     let app = router(state, args.static_dir);
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
