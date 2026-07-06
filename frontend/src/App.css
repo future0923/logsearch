@@ -1,16 +1,16 @@
 .shell {
-  --page-bg: #edf2f5;
+  --page-bg: #f6f8fa;
   --panel-bg: #ffffff;
-  --soft-bg: #eef4f7;
+  --soft-bg: #f8fafc;
   --text: #1f2437;
-  --muted: #687684;
-  --subtle: #83909d;
-  --border: #cbd5df;
-  --border-strong: #aebdca;
-  --primary: #00527a;
-  --primary-soft: #e7f1f6;
-  --primary-strong: #00486d;
-  --accent: #00527a;
+  --muted: #5f6b7a;
+  --subtle: #8a95a3;
+  --border: #dde5ee;
+  --border-strong: #d0dae5;
+  --primary: #0d5f82;
+  --primary-soft: #eaf4f8;
+  --primary-strong: #084f72;
+  --accent: #0d5f82;
   --sidebar-bg: #2f4054;
   --sidebar-bg-strong: #253449;
   --sidebar-text: #f7fafc;
@@ -19,7 +19,7 @@
   --token-warm-text: #6f4b00;
   --token-cool-bg: #e8f3ee;
   --token-cool-text: #0f766e;
-  --row-border: #ecf0f5;
+  --row-border: #eef3f7;
   --header-bg: rgba(248, 250, 252, 0.98);
   --shadow-soft: rgba(15, 23, 42, 0.06);
   --shadow-strong: rgba(2, 6, 23, 0.34);
@@ -35,26 +35,28 @@
   --danger-bg: #fff0f0;
   --danger-border: #f0b4b4;
   --danger-text: #9d1c1c;
-  --settings-page-bg: #f5f7f9;
+  --settings-page-bg: #f8fafc;
   --settings-content-bg: #ffffff;
-  --settings-sidebar-bg: #dcecf1;
-  --settings-sidebar-active-bg: #c9dbe5;
+  --settings-sidebar-bg: #eef5f8;
+  --settings-sidebar-active-bg: #e0ebf2;
   --settings-sidebar-icon: #283746;
   --settings-search-bg: #f8fafc;
   --settings-search-icon: #546371;
   --settings-section-text: #5d6a76;
-  --settings-control-bg: #eef2f6;
-  --settings-control-bg-strong: #e7edf2;
+  --settings-control-bg: #f7f9fc;
+  --settings-control-bg-strong: #f1f5f9;
   --settings-badge-bg: #f6f9fb;
   --settings-badge-text: #63727d;
-  --settings-badge-border: #d8e2e8;
+  --settings-badge-border: #e2e9ef;
   --icon-bg: #f4f8fa;
   --icon-text: #53636f;
-  --icon-border: #d7e3ea;
-  --card-hover-border: #b8c6d2;
+  --icon-border: #e2eaf0;
+  --card-hover-border: #c6d2dd;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
   background: var(--page-bg);
   color: var(--text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
@@ -119,6 +121,8 @@
 .workspace {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
   padding: 16px;
 }
 
@@ -283,24 +287,42 @@
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--settings-control-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.54);
 }
 
 .searchTargetSwitch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 58px;
   height: 28px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   font-weight: 800;
+  line-height: 1;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .searchTargetSwitch button.active {
+  border-color: var(--border-strong);
   background: var(--panel-bg);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 -2px 0 #9aa7b3, 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.shell[data-theme="dark"] .searchTargetSwitch {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.shell[data-theme="dark"] .searchTargetSwitch button.active {
+  border-color: rgba(122, 167, 255, 0.42);
+  background: rgba(122, 167, 255, 0.16);
+  color: #dce8ff;
+  box-shadow: inset 0 -2px 0 var(--primary), 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .searchTargetSwitch button:disabled {
@@ -1151,23 +1173,31 @@
 .queryEditor {
   position: relative;
   width: 100%;
+  height: 46px;
   min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  line-height: 24px;
 }
 
 .queryInputHighlight,
 .queryEditor input {
+  box-sizing: border-box;
   width: 100%;
   height: 46px;
   min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 15px;
-  line-height: 46px;
+  padding: 11px 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 24px;
   white-space: pre;
 }
 
 .queryInputHighlight {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   color: var(--text);
   pointer-events: none;
@@ -1180,27 +1210,39 @@
   outline: 0;
   color: transparent;
   background: transparent;
-  caret-color: var(--text);
+  caret-color: var(--primary-strong);
 }
 
 .queryEditor input::placeholder {
   color: var(--subtle);
+  opacity: 1;
 }
 
-.searchBar button,
-.resultNav button {
-  height: 46px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--primary);
-  color: #ffffff;
-  font-weight: 700;
+.queryEditor input::selection {
+  color: var(--text);
+  background: rgba(13, 95, 130, 0.2);
 }
 
-.searchBar button:disabled,
-.resultNav button:disabled {
-  cursor: not-allowed;
-  background: var(--border-strong);
+.queryEditor input::-moz-selection {
+  color: var(--text);
+  background: rgba(13, 95, 130, 0.2);
+}
+
+.queryEditor input:-webkit-autofill,
+.queryEditor input:-webkit-autofill:hover,
+.queryEditor input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--primary-strong);
+  box-shadow: 0 0 0 1000px var(--soft-bg) inset;
+  transition: background-color 9999s ease-out;
+}
+
+.queryEditor:has(input:-webkit-autofill) .queryInputHighlight {
+  opacity: 0;
+}
+
+.queryEditor input:focus {
+  caret-color: var(--primary-strong);
 }
 
 .queryOperator,
@@ -1223,6 +1265,26 @@
   color: var(--token-cool-text);
   box-shadow: 0 0 0 3px var(--token-cool-bg);
 }
+
+.searchBar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.searchBar button:disabled {
+  cursor: not-allowed;
+  background: var(--border-strong);
+  color: #ffffff;
+}
+
 
 .controls {
   display: flex;
@@ -1247,14 +1309,37 @@
 }
 
 .selectControl select,
-.tailLineSelect select {
+.tailLineSelect select,
+.previewInlineSelect select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 32px;
-  min-width: 68px;
+  min-width: 70px;
+  padding: 0 30px 0 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--panel-bg);
+  background-color: var(--panel-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6b7a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 14px 14px;
   color: var(--text);
   font: inherit;
+  line-height: normal;
+}
+
+.selectControl select:focus,
+.tailLineSelect select:focus,
+.previewInlineSelect select:focus {
+  outline: 0;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.selectControl select::-ms-expand,
+.tailLineSelect select::-ms-expand,
+.previewInlineSelect select::-ms-expand {
+  display: none;
 }
 
 .filePickerField {
@@ -1277,13 +1362,13 @@
 
 .filePickerTrigger {
   display: inline-grid;
-  grid-template-columns: minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr) 26px;
   align-items: center;
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
-  height: 30px;
-  padding: 0 9px 0 11px;
-  border: 1px solid var(--border-strong);
+  height: 32px;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-bg);
   color: var(--text);
@@ -1298,7 +1383,7 @@
 }
 
 .filePickerTriggerText,
-.filePickerOptionMain span:not(.kindPill),
+.filePickerOptionMain > span:not(.filePickerOptionIcon):not(.kindPill),
 .watchedName,
 .watchedSource,
 .watchedPath,
@@ -1311,9 +1396,21 @@
 }
 
 .filePickerChevron {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 100%;
   color: var(--muted);
-  font-size: 13px;
-  text-align: center;
+}
+
+.filePickerChevron .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+
+.filePickerTrigger.open .filePickerChevron .icon {
+  transform: rotate(180deg);
 }
 
 .filePickerMenu {
@@ -1322,9 +1419,12 @@
   left: 0;
   z-index: 12;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 8px;
   width: min(640px, calc(100vw - 32px));
+  max-height: min(430px, calc(100vh - 180px));
   padding: 10px;
+  overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--panel-bg);
@@ -1350,23 +1450,24 @@
 
 .filePickerList {
   display: grid;
-  max-height: min(520px, calc(100vh - 260px));
+  min-height: 0;
+  max-height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .filePickerOption {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 9px;
+  min-height: 50px;
+  padding: 8px 10px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text);
   text-align: left;
 }
-
 .filePickerOption:hover,
 .filePickerOption:focus-visible {
   outline: 0;
@@ -1379,54 +1480,64 @@
 }
 
 .filePickerOptionMain {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 18px auto auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
   min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 22px;
+}
+.filePickerOptionMain strong {
+  min-width: 0;
+  color: var(--text);
+  line-height: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
 }
-
-.filePickerOptionMain strong {
-  color: var(--text);
+.filePickerOptionMain .kindPill {
+  height: 18px;
+  min-width: 28px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  font-size: 11px;
+  line-height: 1;
 }
-
-.filePickerCheck {
-  position: relative;
-  display: inline-grid;
+.filePickerOptionMain > span:not(.filePickerOptionIcon):not(.kindPill) {
+  line-height: 22px;
+}
+.filePickerOptionIcon {
+  display: grid;
   place-items: center;
+  width: 18px;
+  height: 22px;
+  justify-self: center;
+  align-self: center;
+  color: var(--muted);
+}
+
+.filePickerOptionIcon.checked {
+  color: var(--primary);
+}
+
+.filePickerOptionIcon .icon {
   width: 16px;
   height: 16px;
-  flex: 0 0 auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--panel-bg);
+  stroke-width: 2.1;
 }
-
-.filePickerCheck.checked {
-  border-color: var(--primary);
-  background: var(--primary);
-}
-
-.filePickerCheck.checked::after {
-  width: 7px;
-  height: 4px;
-  border: solid #ffffff;
-  border-width: 0 0 2px 2px;
-  content: "";
-  transform: rotate(-45deg) translateY(-1px);
-}
-
 .filePickerOptionMeta {
+  margin-left: 26px;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
   white-space: normal;
 }
-
 .filePickerEmpty {
   padding: 14px 10px;
   color: var(--muted);
@@ -1742,13 +1853,34 @@
 .sourceSave,
 .remoteSourceActions button {
   height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--settings-control-bg);
   color: var(--text);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.sourceItem .sourceDeleteButton,
+.sourceDirectoryHeader .sourceDeleteButton,
+.connectionCardActions .sourceDeleteButton {
+  min-width: 54px;
+  border-color: var(--danger-border);
+  background: transparent;
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.sourceItem .sourceDeleteButton:hover,
+.sourceDirectoryHeader .sourceDeleteButton:hover,
+.connectionCardActions .sourceDeleteButton:hover {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .remoteSourceActions button:first-child {
@@ -1777,8 +1909,8 @@
   gap: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--panel-bg);
   box-shadow: none;
 }
@@ -1955,6 +2087,9 @@
 }
 
 .tailButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1962,6 +2097,7 @@
   color: var(--text);
   font-size: 12px;
   font-weight: 800;
+  line-height: 1;
 }
 
 .tailButton:disabled {
@@ -2026,6 +2162,18 @@
   font-size: 13px;
 }
 
+.resultStatus {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.resultStatus .resultSpeed {
+  color: #18a66a;
+  font-weight: 800;
+}
+
 .resultNav {
   display: inline-flex;
   gap: 8px;
@@ -2033,12 +2181,22 @@
 }
 
 .resultNav button {
-  width: 92px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--panel-bg);
   color: var(--text);
-  border: 1px solid var(--border);
-  font-size: 13px;
+  line-height: 1;
+}
+
+.resultNav button:disabled {
+  cursor: not-allowed;
+  color: var(--subtle);
+  background: var(--soft-bg);
 }
 
 .resultRow {
@@ -2245,13 +2403,11 @@ mark {
 }
 
 .previewInlineSelect select {
-  height: 26px;
-  min-width: 64px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--panel-bg);
-  color: var(--text);
-  font: inherit;
+  height: 28px;
+  min-width: 66px;
+  padding-right: 28px;
+  background-position: right 8px center;
+  background-size: 13px 13px;
 }
 
 .previewActionButton,
@@ -2285,9 +2441,20 @@ mark {
 }
 
 .contextButton.primary {
-  color: #101722;
-  background: var(--accent);
-  border-color: var(--accent);
+  color: #ffffff;
+  background: var(--primary);
+  border-color: var(--primary);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.08);
+}
+
+.contextButton.primary:hover {
+  color: #ffffff;
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
+}
+
+.contextButton.primary:disabled {
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .contextButton:disabled,
@@ -2558,6 +2725,10 @@ mark {
 
 @media (max-width: 620px) {
   .workspace {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
     padding: 16px;
   }
 

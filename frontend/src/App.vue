@@ -172,6 +172,13 @@ const status = computed(() => {
   if (!results.value) return '就绪'
   return `${results.value.total} 条结果 / ${results.value.elapsedMs} ms`
 })
+const resultStatus = computed(() => {
+  if (!results.value) return null
+  return {
+    total: results.value.total,
+    elapsedMs: results.value.elapsedMs,
+  }
+})
 const tailStatus = computed(() => {
   if (tailOffset.value === null) return '连接中'
   return `${tailLines.value.length} 行`
@@ -1243,7 +1250,7 @@ function switchTheme() {
                     <span class="filePickerTriggerText" :title="selectedFileScopeTitle">
                       {{ selectedFileScopeLabel }}
                     </span>
-                    <span class="filePickerChevron" aria-hidden="true">⌄</span>
+                    <span class="filePickerChevron" aria-hidden="true"><Icon name="chevron-down" /></span>
                   </button>
                   <div v-if="filePickerOpen" class="filePickerMenu">
                     <input
@@ -1263,7 +1270,7 @@ function switchTheme() {
                         @click="selectFileScope('all')"
                       >
                         <span class="filePickerOptionMain">
-                          <span class="filePickerCheck" :class="{ checked: allFilesExplicitlySelected }" aria-hidden="true"></span>
+                          <span class="filePickerOptionIcon" :class="{ checked: allFilesExplicitlySelected }" aria-hidden="true"><Icon :name="allFilesExplicitlySelected ? 'check' : 'list'" /></span>
                           <span>全部文件</span>
                         </span>
                         <span class="filePickerOptionMeta">{{ visibleFileSourceCount }} 个来源</span>
@@ -1279,7 +1286,7 @@ function switchTheme() {
                         @click="selectFileScope(file.id)"
                       >
                         <span class="filePickerOptionMain">
-                          <span class="filePickerCheck" :class="{ checked: selectedFileIdSet.has(file.id) }" aria-hidden="true"></span>
+                          <span class="filePickerOptionIcon" :class="{ checked: selectedFileIdSet.has(file.id) }" aria-hidden="true"><Icon :name="selectedFileIdSet.has(file.id) ? 'check' : 'file'" /></span>
                           <span class="kindPill" :class="{ compressed: isCompressedKind(file.kind) }">{{ file.kind }}</span>
                           <strong>{{ file.id }}</strong>
                           <span>{{ shortPath(file.path) }}</span>
@@ -1323,7 +1330,11 @@ function switchTheme() {
             <div v-if="results" class="resultLayout resultsOnly">
               <section ref="resultsRef" class="results">
                 <div v-if="results.hits.length" class="resultsHeader">
-                  <span>{{ status }}</span>
+                  <span v-if="resultStatus" class="resultStatus">
+                    <span>{{ resultStatus.total }} /</span>
+                    <span class="resultSpeed">{{ resultStatus.elapsedMs }} ms</span>
+                  </span>
+                  <span v-else>{{ status }}</span>
                   <div class="resultNav">
                     <button type="button" @click="scrollResults('previous')">上一屏</button>
                     <button type="button" :disabled="loadingMore" @click="scrollResults('next')">
@@ -1470,7 +1481,7 @@ function switchTheme() {
                         <strong>{{ file.id }}</strong>
                         <span :title="file.path">{{ file.path }}</span>
                       </div>
-                      <button type="button" @click="removeWorkspaceFile(file.id)">删除</button>
+                      <button class="sourceDeleteButton" type="button" @click="removeWorkspaceFile(file.id)">删除</button>
                     </div>
                   </div>
                   <div v-else class="sourceEmpty">暂无文件源</div>
@@ -1488,7 +1499,7 @@ function switchTheme() {
                           <strong>{{ directory.id }}</strong>
                           <span :title="directory.path">{{ directory.path }}</span>
                         </div>
-                        <button type="button" @click="removeWorkspaceDirectory(directory.id)">删除</button>
+                        <button class="sourceDeleteButton" type="button" @click="removeWorkspaceDirectory(directory.id)">删除</button>
                       </div>
                       <label class="sourceCheckbox">
                         <input v-model="workspaceDirectoryDrafts[directory.id].recursive" type="checkbox">
@@ -1577,7 +1588,7 @@ function switchTheme() {
                   <div class="connectionCardActions">
                     <button type="button" @click="openRemoteSources(connection)">管理</button>
                     <button type="button" @click="editConnection(connection)">编辑</button>
-                    <button type="button" @click="removeConnection(connection)">删除</button>
+                    <button class="sourceDeleteButton" type="button" @click="removeConnection(connection)">删除</button>
                   </div>
                 </article>
                 <div v-if="!remoteConnections.length" class="connectionEmpty">
@@ -1676,7 +1687,7 @@ function switchTheme() {
                               <strong>{{ file.id }}</strong>
                               <span :title="file.path">{{ file.path }}</span>
                             </div>
-                            <button type="button" @click="removeDesktopFile(file.id)">删除</button>
+                            <button class="sourceDeleteButton" type="button" @click="removeDesktopFile(file.id)">删除</button>
                           </div>
                         </div>
                         <div v-else class="sourceEmpty">暂无远程文件源</div>
@@ -1693,7 +1704,7 @@ function switchTheme() {
                                 <strong>{{ directory.id }}</strong>
                                 <span :title="directory.path">{{ directory.path }}</span>
                               </div>
-                              <button type="button" @click="removeDesktopDirectory(directory.id)">删除</button>
+                              <button class="sourceDeleteButton" type="button" @click="removeDesktopDirectory(directory.id)">删除</button>
                             </div>
                             <label class="sourceCheckbox">
                               <input v-model="directoryDrafts[directory.id].recursive" type="checkbox">
