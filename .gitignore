@@ -8,6 +8,9 @@ config.test.toml
 backend/target/
 frontend/node_modules/
 frontend/dist/
+node_modules/
+*.log
+ui-current.png
 
 samples/console.log
 /.superpowers/
